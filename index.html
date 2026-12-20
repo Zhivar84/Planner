@@ -398,8 +398,23 @@ async function boot(){
 }
 document.body.insertAdjacentHTML('beforeend','<section hidden id="syncWarning" style="position:fixed;top:8px;left:5%;right:5%;background:#602333;padding:12px;border-radius:12px;z-index:99"></section>')
 window.addEventListener('beforeunload',event=>{if(unsent!==null){event.preventDefault();event.returnValue=''}})
-window.addEventListener('pageshow',e=>{if(hosted&&e.persisted)location.reload()})
+window.addEventListener('pageshow',e=>{if(hosted&&!document.documentElement.hasAttribute('data-hub')&&e.persisted&&unsent===null)location.reload()})
 boot()
+
+if(document.documentElement.hasAttribute('data-hub')){
+ window.hubBusy=()=>!ready||busy||unsent!==null||modal.open
+ window.hubSync=async revision=>{
+   const canSync=()=>!window.hubBusy()&&!document.activeElement?.matches('textarea,input,select')
+   if(!canSync()||revision<=version)return
+   const response=await fetch('./api/state',{cache:'no-store'})
+   if(!response.ok)return
+   const next=await response.json()
+   if(!canSync()||next.version<=version||!next.data)return
+   db=next.data
+   version=next.version
+   render()
+ }
+}
 </script><!--Copyright 2015 The Vazirmatn Project Authors (https://github.com/rastikerdar/vazirmatn)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
