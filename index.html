@@ -186,7 +186,7 @@ function loadPersonal(){
 let db=loadPersonal(),page=0,day=today,yr=year(today),project=-2,filter=-1,board=false,scope=0,monthFilter=0,chartSpan=7,query='',sort=0
 let timeout
 function toast(s){$('toast').hidden=false;$('toast').textContent=s;clearTimeout(timeout);timeout=setTimeout(()=>$('toast').hidden=true,3000)}
-function save(){try{localStorage.planner1=JSON.stringify(db)}catch{toast('مرورگر اجازه ذخیره‌سازی نمی‌دهد')}}
+function localSave(){try{localStorage.planner1=JSON.stringify(db)}catch{toast('مرورگر اجازه ذخیره‌سازی نمی‌دهد')}}
 const B=(fn,label='',icon='',cls='',hint=label)=>`<button type="button" class="${cls}" onclick="${fn}" aria-label="${hint}" title="${hint}">${icon?I(icon):''}${label}</button>`
 const modal=$('modal'),row=(a,b='')=>`<div class="row">${a}${b}</div>`,flex=(...args)=>`<div class="flex">${args.join('')}</div>`
 function pop(title,content){modal.className='';modal.removeAttribute('style');modal.innerHTML=row(`<h2>${title}</h2>`,B('modal.close()','','x','','بستن'))+content;if(!modal.open)modal.showModal()}
@@ -303,7 +303,7 @@ return `<section class="card">${row(flex(dot(i),'<h2>'+esc(p.name)+'</h2>'),B('p
 function controls(fn){return flex(B(fn+'(-1)','','chevron-right','outline','قبلی'),B('day=today;yr=year(today);monthFilter=0;render()','امروز','','outline'),B(fn+'(1)','','chevron-left','outline','بعدی'))}
 function move(n){day=shift(day,n);render()}
 function slide(n){day=shift(day-day%100+1,n<0?-1:31);day=day-day%100+1;render()}
-function journal(){let list=byDay(day);return heading('دفتر روزانه',fmt(day),controls('move'))+`<div class="grid"><section class="card"><h2>مرور روز</h2><textarea class="note" oninput="db.notes[day]=this.value;save()" placeholder="امروز چه چیزی پیش رفت؟ فردا از کجا شروع می‌کنی؟">${esc(db.notes[day]||'')}</textarea><small>ذخیره خودکار در همین مرورگر</small></section><section class="card short"><h2>${fa(done(list).length)} کار انجام‌شده</h2>${rows(done(list))}<h2>باقی‌مانده</h2>${rows(pending(list))}${pending(list).length?B('carry()','انتقال باقی‌مانده به فردا','arrow-left','outline'):''}</section></div>`}
+function journal(){let list=byDay(day);return heading('دفتر روزانه',fmt(day),controls('move'))+`<div class="grid"><section class="card"><h2>مرور روز</h2><textarea class="note" oninput="db.notes[day]=this.value;save()" placeholder="امروز چه چیزی پیش رفت؟ فردا از کجا شروع می‌کنی؟">${esc(db.notes[day]||'')}</textarea><small>ذخیره خودکار</small></section><section class="card short"><h2>${fa(done(list).length)} کار انجام‌شده</h2>${rows(done(list))}<h2>باقی‌مانده</h2>${rows(pending(list))}${pending(list).length?B('carry()','انتقال باقی‌مانده به فردا','arrow-left','outline'):''}</section></div>`}
 function carry(){if(confirm('کارهای باز به روز بعد منتقل شوند؟')){pending(byDay(day)).forEach(t=>t.k=shift(day,1));finish()}}
 function resetClock(n=db.clock.length){db.clock={length:n,left:n*60,end:0};save();tick()}
 function play(){let c=db.clock;if(c.end){c.left=Math.max(1,Math.ceil((c.end-Date.now())/1000));c.end=0}else c.end=Date.now()+c.left*1000;save();tick()}
@@ -326,10 +326,72 @@ function annualDownload(){download(yr+'.txt','\ufeff'+[...new Set([...db.tasks.m
 function alerts(){pop('سررسیدها','<h3>عقب‌افتاده</h3>'+rows(pending(db.tasks).filter(t=>t.k<today),true)+'<h3>امروز</h3>'+rows(pending(byDay(today)),true))}
 function searchBox(){pop('جستجو در کارها و دفتر روزانه','<input autofocus oninput="findItems(this.value)" placeholder="عبارت جستجو"><div id="results"></div>')}
 function findItems(q){$('results').innerHTML=q?Object.keys(db.notes).filter(k=>db.notes[k].includes(q)).map(k=>B('go(5,'+Number(k)+')',fmt(+k),'notebook-pen')).join('')+rows(db.tasks.filter(t=>(t.title+t.detail).includes(q)),true):''}
-function settings(){pop('تنظیمات و داده‌ها',B('download(\'planner.json\',JSON.stringify(db))','خروجی اطلاعات شخصی','download')+'<p>داده‌ها فقط در این مرورگر ذخیره می‌شوند. برای جستجو از Ctrl + K استفاده کن.</p>')}
+function settings(){pop('تنظیمات و داده‌ها',accountTools()+B('download(\'planner.json\',JSON.stringify(db))','خروجی اطلاعات شخصی','download')+'<p>برای جستجو از Ctrl + K استفاده کن.</p>')}
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();searchBox()}})
-setInterval(tick,500);render();save()
-
+const hosted=document.documentElement.hasAttribute('data-server')
+const authHeaders={'X-App':'Planner','Content-Type':'application/json'}
+let version=0,unsent=null,busy=false,failed=false,ready=false
+function save(){
+ if(!ready)return
+ if(!hosted){localSave();return}
+ unsent=JSON.stringify(db)
+ if(!busy&&!failed)flush()
+}
+function syncAlert(text,conflict){
+ const warning=$('syncWarning')
+ warning.hidden=false
+ warning.innerHTML=text+B('exportUnsaved()','خروجی JSON')+(conflict?B('location.reload()','بارگذاری دوباره'):B('retrySync()','تلاش دوباره'))
+}
+function exportUnsaved(){download('Planner-unsaved.json',JSON.stringify(db))}
+function retrySync(){failed=false;flush()}
+async function flush(){
+ if(busy)return
+ busy=true
+ try{
+  while(unsent!==null){
+   const snapshot=unsent
+   const response=await fetch('/api/state',{method:'PUT',headers:authHeaders,body:'{"version":'+version+',"data":'+snapshot+'}'})
+   if(!response.ok){
+    failed=true
+    syncAlert(response.status===409?'نسخه جدیدتری روی سرور هست. قبل از بازخوانی، تغییرات خودت را دانلود کن.':response.status===401?'نشست تمام شده. تغییرات را دانلود کن و دوباره وارد شو.':'ذخیره انجام نشد.',[401,409].includes(response.status))
+    break
+   }
+   version=(await response.json()).version
+   if(snapshot===unsent)unsent=null
+   $('syncWarning').hidden=true
+  }
+ }catch{failed=true;syncAlert('ارتباط با سرور قطع شد.',false)}
+ finally{busy=false}
+}
+function accountTools(){
+ return hosted?'<p>داده‌ها روی سرور شخصی ذخیره می‌شوند.</p>'+B('logout()','خروج از حساب','arrow-left','outline'):'<p>داده‌ها فقط در این مرورگر ذخیره می‌شوند.</p>'
+}
+async function logout(){
+ if(unsent!==null){alert('ابتدا تغییرات را ذخیره کن');return}
+ const res=await fetch('/api/logout',{method:'POST',headers:authHeaders})
+ if(res.ok)location.replace('/')
+}
+async function boot(){
+ if(hosted){
+  try{
+   const r=await fetch('/api/state')
+   if(r.status===401){location.reload();return}
+   if(!r.ok)throw Error()
+   let s=await r.json()
+   version=s.version
+   if(s.data)db=s.data
+   else if(JSON.stringify(db)!==JSON.stringify(blank())&&confirm('اطلاعات قبلی همین مرورگر به سرور شخصی منتقل شود؟')){
+    unsent=JSON.stringify(db);await flush()
+   }else db=blank()
+  }catch{$('view').textContent='خواندن اطلاعات سرور ممکن نشد. صفحه را دوباره بارگذاری کن.';return}
+ }
+ ready=true
+ setInterval(tick,500);render();
+}
+document.body.insertAdjacentHTML('beforeend','<section hidden id="syncWarning" style="position:fixed;top:8px;left:5%;right:5%;background:#602333;padding:12px;border-radius:12px;z-index:99"></section>')
+window.addEventListener('beforeunload',event=>{if(unsent!==null){event.preventDefault();event.returnValue=''}})
+window.addEventListener('pageshow',e=>{if(hosted&&e.persisted)location.reload()})
+boot()
 </script><!--Copyright 2015 The Vazirmatn Project Authors (https://github.com/rastikerdar/vazirmatn)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
