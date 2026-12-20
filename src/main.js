@@ -1,3 +1,11 @@
+if(document.documentElement.hasAttribute('data-hub')){
+ const homeLink=document.createElement('a')
+ homeLink.href='/'
+ homeLink.textContent='برگشت به خانه'
+ homeLink.style.cssText='color:inherit;text-decoration:none;font-size:12px;padding:8px;white-space:nowrap'
+ const attach=()=>{const el=document.querySelector('.brand');if(el&&!el.contains(homeLink))el.append(homeLink)}
+ new MutationObserver(attach).observe(document.getElementById('head'),{childList:true})
+}
 const $=id=>document.getElementById(id), I=k=>icons[k], fa=s=>String(s).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]),esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
 const J=jalaali, key=d=>{let {jy,jm,jd}=J.toJalaali(d);return jy*10000+jm*100+jd}
 let today=key(new Date());const year=k=>Math.floor(k/10000),month=k=>Math.floor(k/100)%100
@@ -184,7 +192,7 @@ async function flush(){
  try{
   while(unsent!==null){
    const snapshot=unsent
-   const response=await fetch('/api/state',{method:'PUT',headers:authHeaders,body:'{"version":'+version+',"data":'+snapshot+'}'})
+   const response=await fetch('./api/state',{method:'PUT',headers:authHeaders,body:'{"version":'+version+',"data":'+snapshot+'}'})
    if(!response.ok){
     failed=true
     syncAlert(response.status===409?'نسخه جدیدتری روی سرور هست. قبل از بازخوانی، تغییرات خودت را دانلود کن.':response.status===401?'نشست تمام شده. تغییرات را دانلود کن و دوباره وارد شو.':'ذخیره انجام نشد.',[401,409].includes(response.status))
@@ -202,13 +210,13 @@ function accountTools(){
 }
 async function logout(){
  if(unsent!==null){alert('ابتدا تغییرات را ذخیره کن');return}
- const res=await fetch('/api/logout',{method:'POST',headers:authHeaders})
+ const res=await fetch('./api/logout',{method:'POST',headers:authHeaders})
  if(res.ok)location.replace('/')
 }
 async function boot(){
  if(hosted){
   try{
-   const r=await fetch('/api/state')
+   const r=await fetch('./api/state')
    if(r.status===401){location.reload();return}
    if(!r.ok)throw Error()
    let s=await r.json()
